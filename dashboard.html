@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Klantenportaal — Multi-role Dashboard</title>
+<style>
+:root{--bg:#071129;--card:#081226;--accent:#6d28d9;--muted:#9aa9bf}
+*{box-sizing:border-box}
+body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial; margin:0;min-height:100vh;background:linear-gradient(180deg,#021028,#06102a 60%);color:#e6eef8}
+.wrap{max-width:1200px;margin:28px auto;padding:20px}
+header{display:flex;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:20px}
+nav.tabs{display:flex;gap:12px;margin-top:20px}
+nav.tabs button{padding:8px 12px;border-radius:8px;border:none;cursor:pointer;background:rgba(255,255,255,0.03);color:white;font-weight:600}
+nav.tabs button.active{background:var(--accent)}
+.card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); padding:18px;border-radius:12px;box-shadow:0 6px 20px rgba(2,6,23,0.6);margin-top:12px}
+label{display:block;margin-top:10px;font-size:13px;color:var(--muted)}
+input,select,textarea{width:100%;padding:9px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit;margin-top:6px}
+button.main-btn{background:var(--accent);border:0;padding:9px 12px;border-radius:10px;color:white;font-weight:600;cursor:pointer;margin-top:10px}
+button.btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.06)}
+.request, .task{display:flex;justify-content:space-between;padding:12px;border-radius:8px;background:rgba(255,255,255,0.02);margin-bottom:10px}
+.status{font-size:13px;padding:6px 10px;border-radius:999px}
+.s-requested{background:rgba(59,130,246,0.12);color:#bfdbfe}
+.s-working{background:rgba(245,158,11,0.12);color:#fed7aa}
+.s-done{background:rgba(16,185,129,0.12);color:#bbf7d0}
+.s-uploaded{background:rgba(124,58,237,0.12);color:#e9d5ff}
+.hidden{display:none}
+.muted{color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header style="display:flex;justify-content:space-between;align-items:center;">
+  <h1>Klantenportaal — Multi-role Dashboard</h1>
+  <div>
+    <span id="user-info" class="muted">Niet ingelogd</span>
+    <button id="btn-logout" class="btn-ghost hidden">Uitloggen</button>
+  </div>
+</header>
+
+<div id="auth" class="card">
+  <h3>Inloggen</h3>
+  <label>Email</label>
+  <input id="login-email" placeholder="voorbeeld@domain.nl">
+  <label>Wachtwoord</label>
+  <input id="login-pass" type="password">
+  <button id="btn-login" class="main-btn">Inloggen</button>
+</div>
+
+<div id="dashboard-area" class="hidden">
+  <nav class="tabs" id="tab-buttons"></nav>
+  <div id="tab-content"></div>
+</div>
+</div>
+
+<script>
+const DB_KEY='multi_role_demo_v1';
+let db={users:[],requests:[],tasks:[]};
+let currentUser=null;
+
+function loadDB(){
+  const raw=localStorage.getItem(DB_KEY);
+  if(raw) return JSON.parse(raw);
+  db={
+    users:[
+      {id:1,name:'Admin',email:'admin@portal.example',pass:'admin123',role:'admin'},
+      {id:2,name:'Manager',email:'manager@portal.example',pass:'manager123',role:'manager'},
+      {id:3,name:'Cameraman',email:'cam1@example.nl',pass:'cam123',role:'cameraman'},
+      {id:4,name:'Editor',email:'editor1@example.nl',pass:'edit123',role:'editor'},
+      {id:5,name:'Props',email:'props1@example.nl',pass:'props123',role:'props'},
+      {id:6,name:'Moderator',email:'mod1@example.nl',pass:'mod123',role:'moderator'},
+      {id:7,name:'Klant',email:'klant1@example.nl',pass:'klant123',role:'klant'}
+    ],
+    requests:[
+      {id:1,userId:7,title:'Montage: Beste kills',desc:'Korte highlights',status:'requested',createdAt:'2025-09-01',videoUrl:''}
+    ],
+    tasks:[
+      {id:1,title:'Filmen intro',assignedTo:3,status:'assigned',due:'2025-09-20'},
+      {id:2,title:'Edit montage',assignedTo:4,status:'in progress',due:'2025-09-22'},
+      {id:3,title:'Props klaarzetten',assignedTo:5,status:'done',due:'2025-09-18'},
+      {id:4,title:'Mod content check',assignedTo:6,status:'assigned',due:'2025-09-19'}
+    ]
+  };
+  localStorage.setItem(DB_KEY,JSON.stringify(db));
+  return db;
+}
+
+function saveDB(){ localStorage.setItem(DB_KEY,JSON.stringify(db)); }
+function $(id){return document.getElementById(id);}
+function canCreateAccounts(u){return u && (u.role==='admin'||u.role==='manager');}
+function canManageRequests(u){return u && u.role==='admin';}
+function isStaff(u){return ['cameraman','editor','props','moderator'].includes(u.role);}
+
+db=loadDB();
+
+// --- LOGIN ---
+$('btn-login').addEventListener('click',()=>{
+  const email=$('login-email').value.trim().toLowerCase();
+  const pass=$('login-pass').value;
+  const u=db.users.find(x=>x.email.toLowerCase()===email && x.pass===pass);
+  if(!u){alert('Onbekende combinatie email/wachtwoord');return;}
+  currentUser=u;
+  $('login-email').value=''; $('login-pass').value='';
+  $('auth').classList.add('hidden');
+  $('dashboard-area').classList.remove('hidden');
+  renderHeader();
+  renderTabs();
+});
+
+// --- LOGOUT ---
+$('btn-logout').addEventListener('click',()=>{
+  currentUser=null;
+  $('dashboard-area').classList.add('hidden');
+  $('auth').classList.remove('hidden');
+});
+
+// --- HEADER ---
+function renderHeader(){
+  $('user-info').textContent=currentUser.name+' ('+currentUser.role+')';
+  $('btn-logout').classList.remove('hidden');
+}
+
+// --- TABS ---
+function renderTabs(){
+  const tabs=[];
+  if(currentUser.role==='admin' || currentUser.role==='manager') tabs.push({id:'accounts',label:'Accounts'});
+  tabs.push({id:'dashboard',label:'Dashboard'});
+  if(isStaff(currentUser)) tabs.push({id:'tasks',label:'Taken'});
+  if(currentUser.role==='admin') tabs.push({id:'requests',label:'Beheer aanvragen'});
+  
+  const tabButtons=$('tab-buttons');
+  tabButtons.innerHTML='';
+  tabs.forEach((t,i)=>{
+    const btn=document.createElement('button');
+    btn.textContent=t.label;
+    if(i===0) btn.classList.add('active');
+    btn.addEventListener('click',()=>{selectTab(t.id);});
+    tabButtons.appendChild(btn);
+  });
+  selectTab(tabs[0].id);
+}
+
+function selectTab(tabId){
+  Array.from($('tab-buttons').children).forEach(btn=>btn.classList.remove('active'));
+  Array.from($('tab-buttons').children).find(btn=>btn.textContent.toLowerCase()===tabId||btn.textContent.toLowerCase()===tabId.replace('_',' '))?.classList.add('active');
+  const content=$('tab-content');
+  content.innerHTML='';
+  
+  if(tabId==='accounts') renderAccountsTab(content);
+  else if(tabId==='dashboard') renderDashboardTab(content);
+  else if(tabId==='tasks') renderTasksTab(content);
+  else if(tabId==='requests') renderManageRequestsTab(content);
+}
+
+// --- TAB CONTENT ---
+function renderAccountsTab(container){
+  container.innerHTML=`
+    <div class="card">
+      <h3>Nieuwe account aanmaken</h3>
+      <label>Naam</label><input id="a-name" placeholder="Naam">
+      <label>Email</label><input id="a-email" placeholder="email@domain.nl">
+      <label>Wachtwoord</label><input id="a-pass" placeholder="tijdelijk wachtwoord">
+      <label>Rol</label>
+      <select id="a-role">
+        <option value="klant">Klant</option>
+        <option value="manager">Manager</option>
+        <option value="cameraman">Cameraman</option>
+        <option value="editor">Editor</option>
+        <option value="props">Props</option>
+        <option value="moderator">Moderator</option>
+      </select>
+      <button id="btn-create-user" class="main-btn">Maak account</button>
+      <div id="users-list" style="margin-top:12px"></div>
+    </div>
+  `;
+  $('btn-create-user').addEventListener('click',()=>{
+    const name=$('a-name').value.trim();
+    const email=$('a-email').value.trim().toLowerCase();
+    const pass=$('a-pass').value;
+    const role=$('a-role').value;
+    if(!name||!email||!pass) return alert('Vul alle velden in');
+    if(db.users.some(u=>u.email===email)) return alert('Email bestaat al');
+    db.users.push({id:Date.now(),name,email,pass,role});
+    saveDB();
+    $('a-name').value='';$('a-email').value='';$('a-pass').value='';
+    renderUserList();
+  });
+  renderUserList();
+}
+
+function renderUserList(){
+  const target=$('users-list');
+  target.innerHTML='';
+  db.users.forEach(u=>{
+    const div=document.createElement('div');
+    div.className='card';
+    div.innerHTML=`<strong>${u.name}</strong> (${u.email}) - ${u.role}<br>Wachtwoord: ${u.pass}`;
+    target.appendChild(div);
+  });
+}
+
+function renderDashboardTab(container){
+  container.innerHTML=`
+    <div class="card">
+      <h3>Jouw aanvragen</h3>
+      <div id="requests-list"></div>
+    </div>
+    <div class="card">
+      <h3>Nieuwe aanvraag plaatsen</h3>
+      <label>Titel</label><input id="req-title">
+      <label>Beschrijving</label><textarea id="req-desc"></textarea>
+      <button id="btn-create-request" class="main-btn">Plaats aanvraag</button>
+    </div>
+  `;
+  const list=$('requests-list');
+  function renderRequests(){
+    list.innerHTML='';
+    const filtered=db.requests.filter(r=>currentUser.role==='admin'||r.userId===currentUser.id);
+    if(!filtered.length) list.innerHTML='<p class="muted">Geen aanvragen</p>';
+    filtered.forEach(r=>{
+      const el=document.createElement('div'); el.className='request';
+      const owner=db.users.find(u=>u.id===r.userId);
+      el.innerHTML=`<div><strong>${r.title}</strong><br>${r.desc}<br>Eigenaar: ${owner?.name||'?'}<br>Status: ${r.status}</div>`;
+      list.appendChild(el);
+    });
+  }
+  renderRequests();
+  $('btn-create-request').addEventListener('click',()=>{
+    const title=$('req-title').value.trim();
+    const desc=$('req-desc').value.trim();
+    if(!title) return alert('Titel invullen');
+    db.requests.push({id:Date.now(),userId:currentUser.id,title,desc,status:'requested',createdAt:new Date().toISOString().slice(0,10),videoUrl:''});
+    saveDB(); $('req-title').value='';$('req-desc').value=''; renderRequests();
+  });
+}
+
+function renderTasksTab(container){
+  container.innerHTML='<div class="card"><h3>Toegewezen taken</h3><div id="task-list"></div></div>';
+  const list=$('task-list');
+  const filtered=db.tasks.filter(t=>t.assignedTo===currentUser.id);
+  if(!filtered.length) list.innerHTML='<p class="muted">Geen taken</p>';
+  filtered.forEach(t=>{
+    const el=document.createElement('div'); el.className='task';
+    el.innerHTML=`<div>${t.title}</div><div>Status: ${t.status}, Deadline: ${t.due}</div>`;
+    list.appendChild(el);
+  });
+}
+
+function renderManageRequestsTab(container){
+  container.innerHTML='<div class="card"><h3>Beheer aanvragen</h3><div id="manage-requests-list"></div></div>';
+  const list=$('manage-requests-list');
+  db.requests.forEach(r=>{
+    const owner=db.users.find(u=>u.id===r.userId);
+    const el=document.createElement('div'); el.className='request';
+    el.innerHTML=`<div><strong>${r.title}</strong><br>${r.desc}<br>Eigenaar: ${owner?.name||'?'}<br>Status: ${r.status}</div>`;
+    list.appendChild(el);
+  });
+}
+</script>
+</body>
+</html>
